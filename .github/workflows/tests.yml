@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.9", "3.11", "3.13"]
         exclude:
           - os: ubuntu-latest      # no Python 3.9 build exists for the newest Ubuntu image
@@ -18,12 +18,76 @@ jobs:
         include:
           - os: ubuntu-24.04
             python: "3.9"
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install pytest
-      - run: python -m pytest tests -q
+      - run: python -m pytest tests -q -rs
       - name: The command runs with nothing but Python
         run: python skills/skillselect/scripts/find_skills.py "landing page" --also "html hero" --offline
+
+  windows-install:
+    # Installs the plugin with the real Claude Code on Windows, then runs what Claude Code runs:
+    # the hook command in Git Bash and in PowerShell, and the finder the skill calls.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: What python names exist here
+        shell: bash
+        run: |
+          for n in python3 python py; do printf '%s: ' "$n"; command -v "$n" || echo "not found"; done
+          python3 --version || echo "python3 exit $?"
+      - name: Install Claude Code
+        shell: bash
+        run: npm install -g @anthropic-ai/claude-code && claude --version
+      - name: Add the marketplace and install the plugin
+        shell: bash
+        run: |
+          claude plugin marketplace add "$GITHUB_WORKSPACE"
+          claude plugin install skillselect@skillselect
+          cat "$USERPROFILE/.claude/plugins/installed_plugins.json"
+      - name: Find the installed copy
+        shell: bash
+        run: |
+          root=$(python -c "import json,os;d=json.load(open(os.path.expanduser('~/.claude/plugins/installed_plugins.json'),encoding='utf-8'));print(d['plugins']['skillselect@skillselect'][0]['installPath'])")
+          echo "installed at: $root"
+          ls "$root" "$root/hooks" "$root/skills/skillselect/scripts"
+          echo "PLUGIN_ROOT=$root" >> "$GITHUB_ENV"
+      - name: Hook command in Git Bash, with no python3 on the PATH
+        shell: bash
+        run: |
+          cmd=$(python -c "import json;print(json.load(open('hooks/hooks.json'))['hooks']['UserPromptSubmit'][0]['hooks'][0]['command'])")
+          cmd=${cmd//'${CLAUDE_PLUGIN_ROOT}'/$PLUGIN_ROOT}
+          echo "command: $cmd"
+          mkdir -p "$RUNNER_TEMP/nopy3"
+          printf '#!/bin/sh\necho "Python was not found; run without arguments to install from the Microsoft Store" >&2\nexit 9009\n' > "$RUNNER_TEMP/nopy3/python3"
+          chmod +x "$RUNNER_TEMP/nopy3/python3"
+          out=$(PATH="$RUNNER_TEMP/nopy3:$PATH" bash -c "$cmd")
+          echo "out: $out"
+          [[ "$out" == *"short, finished answer"* ]]
+      - name: Hook command in PowerShell 7
+        shell: pwsh
+        run: |
+          $cmd = (Get-Content hooks/hooks.json -Raw | ConvertFrom-Json).hooks.UserPromptSubmit[0].hooks[0].command
+          $cmd = $cmd.Replace('${CLAUDE_PLUGIN_ROOT}', $env:PLUGIN_ROOT)
+          Write-Host "command: $cmd"
+          $out = Invoke-Expression $cmd
+          Write-Host "out: $out"
+          if (-not ("$out" -like "*short, finished answer*")) { exit 1 }
+      - name: The finder, as the skill runs it, piped
+        shell: bash
+        run: |
+          python "$PLUGIN_ROOT/skills/skillselect/scripts/find_skills.py" --mine | tee mine.txt
+          python "$PLUGIN_ROOT/skills/skillselect/scripts/find_skills.py" "landing page" --also "html hero" --offline | tee find.txt
+          grep -q "ON GITHUB" find.txt

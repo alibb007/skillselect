@@ -60,6 +60,7 @@ def home(tmp_path, monkeypatch):
     skill(str(h / ".codex" / "skills" / "delta"), "delta", "Makes a spreadsheet from a CSV file.")
     skill(str(h / ".cursor" / "skills" / "eps"), "eps", "Explains a stack trace.")
     monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setenv("USERPROFILE", str(h))       # Windows reads the home folder from here, not HOME
     monkeypatch.delenv("SKILL_FINDER_ONLY", raising=False)
     monkeypatch.delenv("SKILL_FINDER_DIRS", raising=False)
     monkeypatch.delenv("SKILLSELECT_SHORT", raising=False)

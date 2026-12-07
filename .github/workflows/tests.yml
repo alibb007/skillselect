@@ -109,3 +109,41 @@ jobs:
           python "$PLUGIN_ROOT/skills/skillselect/scripts/find_skills.py" "landing page" --also "html hero" --offline | tee find.txt
           grep -q "ON GITHUB" find.txt
           grep -q "/skillselect:skillselect" mine.txt   # the installed plugin is read from the Windows install record
+
+  windows-install-from-github:
+    # The README's own install lines, cloned from GitHub as a user would (the main branch), on a fresh Windows home.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Claude Code
+        shell: bash
+        run: npm install -g @anthropic-ai/claude-code && claude --version
+      - name: The one-line form
+        id: one
+        continue-on-error: true
+        shell: bash
+        run: claude plugin install skillselect --marketplace alibb007/skillselect
+      - name: The two-line form
+        shell: bash
+        run: |
+          claude plugin marketplace add alibb007/skillselect
+          claude plugin install skillselect@skillselect
+          cat "$USERPROFILE/.claude/plugins/installed_plugins.json"
+
+  windows-live-search:
+    # The default path: a live GitHub search from Windows, signed in with the job's own read-only token.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python skills/skillselect/scripts/find_skills.py "landing page" --also "html hero" | tee live.txt
+          grep -q "repositories looked at live" live.txt
+          ! grep -q "GitHub could not be reached" live.txt

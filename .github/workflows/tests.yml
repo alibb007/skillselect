@@ -81,7 +81,24 @@ jobs:
         run: |
           $cmd = (Get-Content hooks/hooks.json -Raw | ConvertFrom-Json).hooks.UserPromptSubmit[0].hooks[0].command
           $cmd = $cmd.Replace('${CLAUDE_PLUGIN_ROOT}', $env:PLUGIN_ROOT)
+          $stub = Join-Path $env:RUNNER_TEMP "nopy3ps"; New-Item -ItemType Directory -Force $stub | Out-Null
+          Set-Content (Join-Path $stub "python3.cmd") "@echo Python was not found 1>&2`r`n@exit /b 9009"
+          $env:PATH = "$stub;$env:PATH"
+          Write-Host "python3 now: $((Get-Command python3).Source)"
           Write-Host "command: $cmd"
+          $out = Invoke-Expression $cmd
+          Write-Host "out: $out"
+          if (-not ("$out" -like "*short, finished answer*")) { exit 1 }
+      - name: Hook command in Windows PowerShell 5.1
+        continue-on-error: true   # reported, not required: Claude Code uses Git Bash when Git for Windows is installed
+        shell: powershell
+        run: |
+          $cmd = (Get-Content hooks/hooks.json -Raw | ConvertFrom-Json).hooks.UserPromptSubmit[0].hooks[0].command
+          $cmd = $cmd.Replace('${CLAUDE_PLUGIN_ROOT}', $env:PLUGIN_ROOT)
+          $stub = Join-Path $env:RUNNER_TEMP "nopy3ps"; New-Item -ItemType Directory -Force $stub | Out-Null
+          Set-Content (Join-Path $stub "python3.cmd") "@echo Python was not found 1>&2`r`n@exit /b 9009"
+          $env:PATH = "$stub;$env:PATH"
+          Write-Host "python3 now: $((Get-Command python3).Source)"
           $out = Invoke-Expression $cmd
           Write-Host "out: $out"
           if (-not ("$out" -like "*short, finished answer*")) { exit 1 }
@@ -91,3 +108,4 @@ jobs:
           python "$PLUGIN_ROOT/skills/skillselect/scripts/find_skills.py" --mine | tee mine.txt
           python "$PLUGIN_ROOT/skills/skillselect/scripts/find_skills.py" "landing page" --also "html hero" --offline | tee find.txt
           grep -q "ON GITHUB" find.txt
+          grep -q "/skillselect:skillselect" mine.txt   # the installed plugin is read from the Windows install record

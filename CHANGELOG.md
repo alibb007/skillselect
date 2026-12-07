@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1
+
+Works on Windows.
+
+- The hook ran `python3`. Windows usually has `python` and `py` instead, so there the hook failed. It now tries `python3`, then `python`, then `py -3`.
+- Windows writes paths with backslashes, so the finder read installed plugins as not installed and lost their names. Paths are now read the same way on every system.
+- One emoji or non-Latin letter in a skill description stopped the finder when its output went to a pipe, which is how Claude reads it. Output and saved files are now UTF-8.
+- Tests run on Windows too. One job installs the plugin with the real Claude Code on Windows, then runs the hook in Git Bash and PowerShell 7 and the finder as the skill calls it.
+
 ## 1.0.0
 
 First public release.

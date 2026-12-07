@@ -178,10 +178,21 @@ def plain(s):
     return s if isinstance(s, str) and PLAIN.match(s) else ""
 
 
+def fwd(p):
+    """A path with forward slashes. Windows takes them too, so the finder splits and compares paths one way everywhere."""
+    return p.replace("\\", "/") if os.sep == "\\" and isinstance(p, str) else p
+
+
+def same_or_under(path, top):
+    """True when path is top or a folder inside it. Case does not count on Windows."""
+    a, b = os.path.normcase(fwd(path).rstrip("/") + "/"), os.path.normcase(fwd(top).rstrip("/") + "/")
+    return fwd(a).startswith(fwd(b))
+
+
 def plugin_of(path):
     """The plugin a local skill folder belongs to, or "" for a plain skill. The name comes from a file anyone can write,
     so only a plain name is returned: a broken file, or a name with spaces, line breaks or symbols, gives ""."""
-    parts = path.split("/")
+    parts = fwd(path).split("/")
     if "skills" not in parts:
         return ""
     i = len(parts) - 1 - parts[::-1].index("skills")
@@ -214,8 +225,9 @@ SKIP = ("node_modules", ".git", ".trash", "__pycache__")
 
 def walk(root, depth=7, skip_tests=False):
     """Every folder under root that holds a SKILL.md. With skip_tests, a test folder is not entered (unless it is a skill itself)."""
-    base = root.rstrip("/").count("/")
+    root = fwd(root); base = root.rstrip("/").count("/")
     for dp, dn, fn in os.walk(root, followlinks=True):
+        dp = fwd(dp)
         dn[:] = [d for d in dn if d not in SKIP and not (skip_tests and d in TEST_DIRS and not os.path.isfile(os.path.join(dp, d, "SKILL.md")))]
         if dp.count("/") - base > depth:
             dn[:] = []
@@ -225,7 +237,7 @@ def walk(root, depth=7, skip_tests=False):
 
 def read_json(path):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8-sig") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
@@ -239,15 +251,15 @@ def version_key(path):
 
 def claude_dir():
     """Where Claude Code keeps its files: CLAUDE_CONFIG_DIR when it is set, else ~/.claude."""
-    return (os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")).rstrip("/")
+    return fwd(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")).rstrip("/")
 
 
 def plugin_roots(folder):
     """The folders a plugin's skills load from: skills/, plus any its manifest names. The whole plugin when it has neither."""
-    man = read_json(folder + "/.claude-plugin/plugin.json").get("skills"); real = os.path.realpath(folder); roots = [folder + "/skills"]
+    folder = fwd(folder); man = read_json(folder + "/.claude-plugin/plugin.json").get("skills"); real = os.path.realpath(folder); roots = [folder + "/skills"]
     for p in [man] if isinstance(man, str) else man if isinstance(man, list) else []:
-        rp = os.path.realpath(os.path.join(folder, p)) if isinstance(p, str) else ""
-        if rp and (rp + "/").startswith(real + "/"):  # never a folder outside the plugin
+        rp = fwd(os.path.realpath(os.path.join(folder, p))) if isinstance(p, str) else ""
+        if rp and same_or_under(rp, real):  # never a folder outside the plugin
             roots.append(rp)
     return [r for r in dict.fromkeys(roots) if os.path.isdir(r)] or [folder]
 
@@ -255,17 +267,17 @@ def plugin_roots(folder):
 def plugin_state(c):
     """Claude Code plugins that are installed ({name@marketplace: folder}) and the ones switched off.
     Read from Claude Code's own record: the cache folder alone also holds old copies, and the marketplace folder holds plugins nobody installed."""
-    root = c + "/plugins"; cwd = os.getcwd(); paths = {}
+    root = c + "/plugins"; cwd = fwd(os.getcwd()); paths = {}
     rec = read_json(root + "/installed_plugins.json").get("plugins")
     if isinstance(rec, dict):
         for key, entries in rec.items():
             for e in entries if isinstance(entries, list) else [entries] if isinstance(entries, dict) else []:  # one object in older records
                 e = e if isinstance(e, dict) else {}
                 pp = e.get("projectPath")
-                if pp and not (cwd + "/").startswith(pp.rstrip("/") + "/"):
+                if isinstance(pp, str) and pp and not same_or_under(cwd, pp):
                     continue  # installed for another project only
                 if isinstance(e.get("installPath"), str) and os.path.isdir(e["installPath"]):
-                    paths[key] = e["installPath"]
+                    paths[key] = fwd(e["installPath"])
     else:  # no record to read: the newest copy of each plugin in the cache
         cache = root + "/cache"
         for m in sorted(os.listdir(cache)) if os.path.isdir(cache) else []:
@@ -292,7 +304,7 @@ def local_skills():
             return
         seen.add(rp)
         try:
-            with open(rp, errors="replace") as f:
+            with open(rp, encoding="utf-8", errors="replace") as f:
                 name, desc = front(f.read(8000))
         except OSError:
             return
@@ -304,12 +316,12 @@ def local_skills():
             for dp in walk(root) if os.path.isdir(root) else []:
                 add(dp, "Claude Code", "installed", plugin_of(dp))
         return out
-    h = os.path.expanduser("~"); c = claude_dir()
+    h = fwd(os.path.expanduser("~")); c = claude_dir()
     for agent, sub in AGENTS:
         folder = c + "/skills" if agent == "Claude Code" else h + "/" + sub
         for dp in walk(folder) if os.path.isdir(folder) else []:
             add(dp, agent, "installed")
-    for root in [os.getcwd() + "/.claude/skills"] + [d for d in os.environ.get("SKILL_FINDER_DIRS", "").split(os.pathsep) if d]:
+    for root in [fwd(os.getcwd()) + "/.claude/skills"] + [d for d in os.environ.get("SKILL_FINDER_DIRS", "").split(os.pathsep) if d]:
         for dp in walk(root) if os.path.isdir(root) else []:
             add(dp, "Claude Code", "installed")
     paths, off = plugin_state(c)
@@ -395,7 +407,8 @@ def get(url, tok, raw=False):
     os.makedirs(CACHE, exist_ok=True)
     cf = os.path.join(CACHE, hashlib.sha1(url.encode()).hexdigest() + (".txt" if raw else ".json"))
     if os.path.exists(cf) and time.time() - os.path.getmtime(cf) < 86400:
-        t = open(cf, errors="replace").read()
+        with open(cf, encoding="utf-8", errors="replace") as f:
+            t = f.read()
         return t if raw else json.loads(t)
     h = {"User-Agent": "skill-finder", "Accept": "application/vnd.github+json"}
     if tok and "api.github.com" in url:
@@ -413,7 +426,8 @@ def get(url, tok, raw=False):
             if e.code in (404, 409, 422, 451):
                 return "" if raw else {}
             raise
-    open(cf, "w").write(t)
+    with open(cf, "w", encoding="utf-8") as f:
+        f.write(t)
     return t if raw else json.loads(t)
 
 
@@ -608,7 +622,7 @@ SHORT_SENTENCE = "Use my exact facts and numbers, and give me a short, finished 
 
 # ---------- the switch ----------
 def config_path():
-    return os.environ.get("SKILLSELECT_CONFIG") or claude_dir() + "/skillselect.json"
+    return os.environ.get("SKILLSELECT_CONFIG") or os.path.normpath(claude_dir() + "/skillselect.json")
 
 
 def setting(key, default):
@@ -625,7 +639,7 @@ def setting(key, default):
 def set_setting(key, value):
     path = config_path(); d = read_json(path); d[key] = value
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=1)
 
 
@@ -636,7 +650,7 @@ def settings_text():
 
 def local_how(s):
     try:
-        with open(os.path.join(s["path"], "SKILL.md"), errors="replace") as f:
+        with open(os.path.join(s["path"], "SKILL.md"), encoding="utf-8", errors="replace") as f:
             text = f.read(400000)
     except OSError:
         text = ""
@@ -688,7 +702,18 @@ def mine(skills, as_json):
     return 0
 
 
+def utf8_out():
+    """Print UTF-8 into a pipe. On Windows a pipe gets the old code page, and one emoji in a skill's description stopped the run."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if not stream.isatty() and (stream.encoding or "").lower().replace("-", "") != "utf8":
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv=None):
+    utf8_out()
     a = list(sys.argv[1:] if argv is None else argv); opt = {}
     for name in ("--also", "--short", "--for"):
         if name in a:

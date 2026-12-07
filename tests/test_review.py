@@ -166,7 +166,7 @@ def test_the_add_line_works_twice_for_one_repository(fs, tmp_path):
     for folder in ("skills/a", "skills/b"):
         cmd = fs.add_command("someone/rev-test-%d" % os.getpid(), folder, False)["copy"]
         assert tmp in cmd
-        cmd = cmd.replace("https://github.com/someone/rev-test-%d" % os.getpid(), "file://" + str(src))
+        cmd = cmd.replace("https://github.com/someone/rev-test-%d" % os.getpid(), src.as_uri())
         r = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=dict(os.environ, HOME=str(home)))
         assert r.returncode == 0, r.stderr
     assert (home / ".claude" / "skills" / "a" / "SKILL.md").exists() and (home / ".claude" / "skills" / "b" / "SKILL.md").exists()

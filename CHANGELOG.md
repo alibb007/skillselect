@@ -2,7 +2,7 @@
 
 ## 1.0.1
 
-Works on Windows.
+Works on Windows with Git for Windows or PowerShell 7.
 
 - The hook ran `python3`. Windows usually has `python` and `py` instead, so there the hook failed. It now tries `python3`, then `python`, then `py -3`.
 - Windows writes paths with backslashes, so the finder read installed plugins as not installed and lost their names. Paths are now read the same way on every system.

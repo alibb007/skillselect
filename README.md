@@ -55,7 +55,7 @@ A second command sorts the skills you already have into categories:
 /skillselect categorize
 ```
 
-It needs Python 3.9 or later. SkillSelect never uploads your skills and never installs or deletes anything. There is no login, no paid API and no telemetry. It contacts GitHub only: the search words go to api.github.com, and public skill files are read from raw.githubusercontent.com. If the `gh` command is signed in or `GITHUB_TOKEN` is set, the finder sends that token to GitHub's API with its searches, as `gh` itself would. With `--offline` it sends nothing.
+It needs Python 3.9 or later. On Windows it needs Git for Windows, which Claude Code uses to run hooks, or PowerShell 7. Windows PowerShell 5.1 alone cannot run the hook. SkillSelect never uploads your skills and never installs or deletes anything. There is no login, no paid API and no telemetry. It contacts GitHub only: the search words go to api.github.com, and public skill files are read from raw.githubusercontent.com. If the `gh` command is signed in or `GITHUB_TOKEN` is set, the finder sends that token to GitHub's API with its searches, as `gh` itself would. With `--offline` it sends nothing.
 
 To try it without installing, clone the repository and start Claude Code with the folder:
 
